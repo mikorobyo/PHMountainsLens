@@ -1,17 +1,6 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import zlib from 'node:zlib';
-import * as C from '../core.js';
-const J = f => JSON.parse(fs.readFileSync(new URL('../' + f, import.meta.url)));
-function png(k) { // minimal decoder for 8-bit RGB
-  const b = fs.readFileSync(new URL(`../tiles/${k}.png`, import.meta.url)), id = []; assert.equal(b[25], 2);
-  for (let p = 8; p < b.length;) { const n = b.readUInt32BE(p); if (b.toString('latin1', p + 4, p + 8) === 'IDAT') id.push(b.subarray(p + 8, p + 8 + n)); p += 12 + n; }
-  const r = zlib.inflateSync(Buffer.concat(id)), o = new Uint8Array(256 * 256 * 4), w = 768; let pr = new Uint8Array(w);
-  for (let y = 0, p = 0; y < 256; y++) { const f = r[p++], c = new Uint8Array(w);
-    for (let i = 0; i < w; i++) { const a = i > 2 ? c[i - 3] : 0, u = pr[i], l = i > 2 ? pr[i - 3] : 0, q = a + u - l, pa = Math.abs(q - a), pb = Math.abs(q - u), pc = Math.abs(q - l);
-      c[i] = r[p++] + [0, a, u, a + u >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? u : l][f]; }
-    for (let x = 0; x < 256; x++) for (let j = 0; j < 3; j++) o[(y * 256 + x) * 4 + j] = c[x * 3 + j]; pr = c; }
-  return C.decode(o);
-}
-const data = { peaks: J('data/peaks.json'), water: J('data/water.json') }, sea = new C.SeaNames(J('data/seas.json')), ter = new C.Terrain(J('tiles/index.json'), png);
+import test from 'node:test'; import assert from 'node:assert/strict'; 
+import * as C from '../core.js'; import { J, terrain as ter } from './scene.mjs';
+const data = { peaks: J('data/peaks.json'), water: J('data/water.json') }, sea = new C.SeaNames(J('data/seas.json'));
 async function look(la, lo, eye = 2) { await ter.load(la, lo, 150); const vs = C.viewshed(ter, la, lo, eye, 150); return C.findTargets(vs, ter, data, sea, 100); }
 const seen = (t, n) => t.find(x => x.name === n && x.vis), near = (a, b, e) => assert.ok(Math.abs(C.diff(a, b)) < e, `${a} vs ${b}`);
 

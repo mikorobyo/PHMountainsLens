@@ -1,4 +1,6 @@
 import * as C from './core.js';
+import { Votes } from './match.js';
+import { Places } from './places.js';
 const $ = i => document.getElementById(i), cv = $('view'), g = cv.getContext('2d'), video = $('video'), { RAD, NA } = C;
 const COLOR = { peak: '#ffffff', lake: '#5fd4ff', river: '#5ff0d0', sea: '#3f9dff' };
 const INK = { peak: '#0d2529', lake: '#00263a', river: '#00302a', sea: '#ffffff' };
@@ -6,14 +8,14 @@ const PRESETS = [['Tagaytay ridge', 'Taal Lake', 14.0950, 120.9415, 165], ['Mani
   ['Davao waterfront', 'Mount Apo', 7.0650, 125.6150, 257], ['Tops, Cebu City', 'Mactan and Bohol', 10.3780, 123.8710, 130], ['Baler beach', 'Pacific Ocean', 15.7600, 121.5680, 90],
   ['Cardona, Rizal', 'Laguna de Bay', 14.4860, 121.2280, 130], ['Marawi lakeshore', 'Lake Lanao', 7.9960, 124.2830, 165]];
 
-const DEF = { peak: true, lake: true, river: true, sea: true, hidden: false, outline: true, range: 100, eye: 2, fov: 64 };
+const DEF = { peak: true, lake: true, river: true, sea: true, hidden: false, outline: true, auto: true, range: 100, eye: 2, fov: 64 };
 let set = { ...DEF }; try { Object.assign(set, JSON.parse(localStorage.phmLens || '{}')); } catch { /* storage blocked */ }
 const save = () => { try { localStorage.phmLens = JSON.stringify(set); } catch { /* storage blocked */ } };
 
 let data, terrain, seaNames, vs, sky, tex, targets = [], pos = null, posName = '', posAcc = 0, camOn = false, stream = null, W = 0, H = 0, dpr = 1, watch = null, job = 0;
 // View state. Manual: yaw and pitch. Sensors: rel (orientation) plus off (compass offset).
 const view = { yaw: 170, pitch: 0, zoom: 1 };
-const sen = { on: false, abs: null, rel: null, off: null, dPitch: 0, locked: false, acc: null, n: 0 };
+const sen = { on: false, abs: null, rel: null, off: null, comp: null, dPitch: 0, locked: false, mode: 'compass', acc: null, n: 0 };
 let hits = [], shown = new Set(), dirty = true;
 
 // ---------- data
@@ -24,6 +26,8 @@ async function tile(k) {
   return C.decode(x.getImageData(0, 0, 256, 256).data);
 }
 const json = async u => { const r = await fetch(u); if (!r.ok) throw Error('Download failed: ' + u); return r.json(); };
+let places = null; // loads after the terrain, because only search and place names need it
+const placesReady = () => placesReady.p ||= json('data/places.json').then(async j => { await ready; places = new Places(j, data); placeText(); return places; }).catch(e => { placesReady.p = null; throw e; });
 const ready = (async () => {
   const [ix, peaks, water, seas] = await Promise.all(['tiles/index.json', 'data/peaks.json', 'data/water.json', 'data/seas.json'].map(json));
   terrain = new C.Terrain(ix, tile); data = { peaks, water }; seaNames = new C.SeaNames(seas);
@@ -37,9 +41,9 @@ async function goTo(la, lo, name, { yaw, acc } = {}) {
     say('Loading terrain…'); await ready;
     await terrain.load(la, lo, 150, n => my === job && say(`Loading terrain… ${n}`));
     if (my !== job) return true;
-    pos = [la, lo]; posName = name; posAcc = acc || 0; compute();
+    pos = [la, lo]; posName = name; posAcc = acc || 0; compute(); votes = new Votes();
     if (yaw != null) { view.yaw = yaw; view.pitch = 0; }
-    say(''); placeText(); return true;
+    say(''); placeText(); placesReady().catch(() => {}); return true;
   } catch (e) { if (my === job) say('Could not load terrain. Check your connection and try again.', 8000); return false; }
 }
 function compute() {
@@ -47,7 +51,7 @@ function compute() {
 }
 function retarget() { targets = C.findTargets(vs, terrain, data, seaNames, set.range); dirty = true; }
 function placeText() {
-  $('placeName').textContent = posName;
+  const at = posName === 'My location' && places && pos ? places.describe(...pos) : ''; $('placeName').textContent = at ? `Near ${at}` : posName;
   $('placeSub').textContent = vs ? `${Math.round(vs.h0 - set.eye)} m elevation${posAcc ? `, GPS ±${Math.round(posAcc)} m` : ''}` : '';
 }
 
@@ -78,15 +82,16 @@ function onOrient(e) {
   dirty = true;
 }
 function sample(e) {
-  if (sen.locked) return; const d = pos ? C.declination(...pos) : -2.3; let off = null;
+  const d = pos ? C.declination(...pos) : -2.3; let off = null;
   if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassAccuracy >= 0) { // iOS
     const c = C.cameraAxes(e.alpha, e.beta, e.gamma); sen.acc = e.webkitCompassAccuracy;
     // The heading describes the phone's top edge, so it is unreliable once that edge points at the sky.
-    if (Math.hypot(c.top[0], c.top[1]) > .35 || sen.off == null && e.beta < 90) off = e.webkitCompassHeading - C.azOf(c.top) + d;
+    if (Math.hypot(c.top[0], c.top[1]) > .35 || sen.comp == null && e.beta < 90) off = e.webkitCompassHeading - C.azOf(c.top) + d;
   } else if (sen.abs != null) off = (e.alpha - sen.abs) + d;
   else if (e.absolute) off = d;
   if (off == null) return;
-  if (sen.off == null) sen.off = off; else sen.off += C.diff(off, sen.off) * (++sen.n < 40 ? .15 : .03);
+  if (sen.comp == null) sen.comp = off; else sen.comp += C.diff(off, sen.comp) * (++sen.n < 40 ? .15 : .03);
+  if (!sen.locked) sen.off = sen.comp;
 }
 async function startSensors() {
   const D = window.DeviceOrientationEvent; if (!D) return false;
@@ -190,7 +195,7 @@ function frame() {
   if (!vs) return;
   if (camOn && set.outline) outline(P);
   water(allowed(), P); if ($('start').hidden) labels(P);
-  const h = Math.round(heading()) % 360; $('heading').textContent = `${h}° ${dir(h)}`;
+  const h = Math.round(heading()) % 360; $('headingT').textContent = `${h}° ${dir(h)}`; $('mode').textContent = cam ? { compass: 'Compass', match: 'Skyline matched', hand: 'Set by hand' }[sen.mode] : 'Drawn view';
 }
 
 // ---------- hints
@@ -200,11 +205,11 @@ let hintT; function say(s, ms) { clearTimeout(hintT); $('hint').textContent = s;
 async function openCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-    video.srcObject = stream; video.hidden = false; await video.play(); camOn = true;
+    video.srcObject = stream; video.hidden = false; await video.play(); camOn = true; tries = 0; if (sen.mode === 'hand') $('bAlign').hidden = false;
   } catch { camOn = false; closeCamera(); }
   $('bCam').setAttribute('aria-pressed', camOn); dirty = true; return camOn;
 }
-function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; video.hidden = true; camOn = false; $('bCam').setAttribute('aria-pressed', false); dirty = true; }
+function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; video.hidden = true; camOn = false; $('bAlign').hidden = true; $('bCam').setAttribute('aria-pressed', false); dirty = true; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && camOn) openCamera(); });
 // Joins a request already in progress, so the browser is never asked twice at once.
 let asking = null, cancel = () => {};
@@ -245,7 +250,7 @@ $('go').onclick = async () => {
   if (g1) { closeIfNoSensors(); say(''); showLoc(await why(g1)); return $('places').showModal(); }
   if (!okS || !sen.on) { closeIfNoSensors(); return say('No motion sensors here. Drag to look around.', 7000); }
   if (sen.off == null) return say('No compass reading. Drag until the outline matches the skyline.', 9000);
-  say(okC ? 'Drag to line the yellow outline up with the real skyline.' : 'Camera unavailable, so this shows a drawn landscape.', 9000);
+  say(okC ? set.auto ? 'Turn slowly along the skyline to line the labels up.' : 'Drag to line the yellow outline up with the real skyline.' : 'Camera unavailable, so this shows a drawn landscape.', 9000);
 };
 // A live camera behind a view that cannot follow the phone would be misleading.
 function closeIfNoSensors() { if (!sen.on) closeCamera(); }
@@ -256,7 +261,30 @@ $('bCam').onclick = async () => {
   if (!ok) return say('This device has no motion sensors, so labels cannot follow the camera.', 6000);
   if (!await openCamera()) say('The camera is blocked or missing. Check the site permissions in your browser.', 7000);
 };
-$('bAlign').onclick = () => { sen.locked = false; sen.off = null; sen.n = 0; sen.dPitch = 0; $('bAlign').hidden = true; dirty = true; say('Using the compass again.', 3000); };
+// From a hand alignment, start matching again around what the person set.
+$('bAlign').onclick = () => { sen.mode = 'compass'; votes = new Votes(); set.auto = true; save(); $('bAlign').hidden = true; dirty = true; say('Turn slowly along the skyline.', 6000); };
+$('bReset').onclick = () => { sen.locked = false; sen.off = sen.comp; sen.dPitch = 0; sen.mode = 'compass'; votes = new Votes(); $('bAlign').hidden = true; dirty = true; $('settings').close(); say('Using the compass again.', 3000); };
+
+// ---------- skyline matching, in a worker so the view stays smooth
+let votes = new Votes(), worker = null, busy = false, lastFwd = null, lastT = 0, tries = 0, shot = null;
+function lookForSkyline() {
+  const now = performance.now(), fwd = cam?.fwd, speed = fwd && lastFwd ? Math.hypot(...fwd.map((v, i) => v - lastFwd[i])) / C.RAD / Math.max(.05, (now - lastT) / 1000) : 99; lastFwd = fwd; lastT = now;
+  if (!set.auto || !camOn || !fwd || !vs || busy || sen.mode === 'hand' || sen.off == null || speed > 12 || Math.abs(fwd[2]) > .5 || !video.videoWidth || document.hidden) return;
+  if (!worker) { try { worker = new Worker('match-worker.js', { type: 'module' }); } catch { set.auto = false; return; } worker.onerror = () => { set.auto = false; busy = false; }; }
+  const k = 640 / Math.max(video.videoWidth, video.videoHeight), w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
+  shot ||= document.createElement('canvas'); shot.width = w; shot.height = h; const x = shot.getContext('2d', { willReadFrequently: true }); x.drawImage(video, 0, 0, w, h);
+  const rgba = x.getImageData(0, 0, w, h).data, az = C.azOf(fwd), my = votes; busy = true;
+  worker.onmessage = e => {
+    busy = false; const r = e.data; if (r.error || my !== votes || sen.mode === 'hand') return; const a = votes.add(r, az); tries++;
+    if (!a) { if (sen.mode === 'compass' && tries === 6) say(r.flat ? 'The skyline here is too flat to match. Drag to line it up.' : 'Turn slowly along the skyline to match it, or drag to line it up.', 7000); return; }
+    if (Math.abs(a.zoom - 1) > .03) { set.fov = Math.max(40, Math.min(90, 2 * Math.atan(Math.tan(set.fov * RAD / 2) / a.zoom) / RAD)); syncSet(); save(); }
+    if (sen.mode !== 'match') say('Matched to the skyline.', 2500);
+    sen.off = a.off; sen.dPitch = a.dPitch; sen.locked = true; sen.mode = 'match'; votes = new Votes(); dirty = true;
+  };
+  // Wide search until matched. Afterwards only small corrections for sensor drift.
+  worker.postMessage({ rgba, w, h, sky, cam: { fwd: cam.fwd, right: cam.right, up: cam.up }, off: sen.off, f: 320 / Math.tan(set.fov * RAD / 2), range: sen.mode === 'match' ? 6 : 25 }, [rgba.buffer]);
+}
+setInterval(lookForSkyline, 600);
 
 // ---------- touch: drag to look around or align, pinch to zoom or match the lens, tap a label
 const ptr = new Map(); let moved = 0, pinch = 0;
@@ -265,7 +293,7 @@ cv.onpointermove = e => {
   const o = ptr.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; ptr.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
   if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(d / pinch); pinch = d; return; }
   if (moved < 6) return; const f = focal(), a = dx / f / RAD;
-  if (cam) { sen.off = (sen.off || 0) - a; sen.dPitch -= dy / f; sen.locked = true; $('bAlign').hidden = false; } else { view.yaw -= a; view.pitch = Math.max(-.4, Math.min(.5, view.pitch + dy / f)); }
+  if (cam) { sen.off = (sen.off || 0) - a; sen.dPitch -= dy / f; sen.locked = true; sen.mode = 'hand'; votes = new Votes(); $('bAlign').hidden = !camOn; } else { view.yaw -= a; view.pitch = Math.max(-.4, Math.min(.5, view.pitch + dy / f)); }
   dirty = true;
 };
 cv.onpointerup = cv.onpointercancel = e => {
@@ -298,19 +326,27 @@ $('bList').onclick = () => {
 };
 const COORD = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/;
 $('presets').append(...PRESETS.map(p => row(p[0], p[1], '', () => { $('places').close(); stopGps(); goTo(p[2], p[3], p[0], { yaw: p[4] }); })));
-$('place').onclick = () => $('places').showModal();
+$('place').onclick = () => { $('q').value = ''; search(); $('places').showModal(); };
 $('gps').onclick = async () => { showLoc('Finding your location…'); const e = await gps(); showLoc(e ? await why(e) : ''); if (!e) $('places').close(); };
-$('coordForm').onsubmit = e => {
-  e.preventDefault(); const m = COORD.exec($('coords').value), ok = m && C.inBounds(+m[1], +m[2]);
-  $('coordErr').textContent = ok ? '' : m ? 'That is outside the Philippines.' : 'Type latitude, then longitude, such as 14.1000, 120.9390.';
-  if (ok) { $('places').close(); stopGps(); goTo(+m[1], +m[2], `${(+m[1]).toFixed(4)}, ${(+m[2]).toFixed(4)}`); }
-};
+// Face whatever stands out most, since a place has no direction of its own.
+async function goPlace(p) {
+  $('places').close(); stopGps(); if (!await goTo(p.la, p.lo, p.name)) return;
+  const t = targets.filter(t => t.vis && t.kind === 'peak').sort((a, b) => b.score - a.score)[0] || targets.find(t => t.vis); if (t) { view.yaw = t.az; view.pitch = 0; dirty = true; }
+  if (cam) say(`Labels are for ${p.name}. If you are elsewhere, pick a closer place.`, 6000);
+}
+async function search() {
+  const q = $('q').value.trim(), el = $('found'); $('suggest').hidden = !!q; if (!q) return el.replaceChildren();
+  if (!places) { el.textContent = 'Loading places…'; try { await placesReady(); } catch { el.textContent = 'Could not load the place list. Check your connection and try again.'; return; } if ($('q').value.trim() !== q) return; }
+  const l = places.search(q);
+  if (l.length) el.replaceChildren(...l.map(p => row(p.name, p.where ? `${p.kind}, ${p.where}` : p.kind, '', () => goPlace(p)))); else el.textContent = 'No match. Try the town name, or a nearby landmark.';
+}
+$('q').oninput = search; $('searchForm').onsubmit = e => { e.preventDefault(); $('found').querySelector('button')?.click(); };
 $('bSet').onclick = () => { syncSet(); $('settings').showModal(); };
 function syncSet() {
-  for (const k of ['peak', 'lake', 'river', 'sea', 'hidden', 'outline']) $(k).checked = set[k];
+  for (const k of ['peak', 'lake', 'river', 'sea', 'hidden', 'outline', 'auto']) $(k).checked = set[k];
   for (const k of ['range', 'eye', 'fov']) $(k).value = set[k]; $('rangeO').textContent = `${set.range} km`; $('eyeO').textContent = `${set.eye} m`; $('fovO').textContent = `${Math.round(set.fov)}°`;
 }
-for (const k of ['peak', 'lake', 'river', 'sea', 'hidden', 'outline']) $(k).onchange = e => { set[k] = e.target.checked; save(); dirty = true; };
+for (const k of ['peak', 'lake', 'river', 'sea', 'hidden', 'outline', 'auto']) $(k).onchange = e => { set[k] = e.target.checked; save(); dirty = true; if (k === 'auto') votes = new Votes(); };
 for (const k of ['range', 'eye', 'fov']) { $(k).oninput = e => { set[k] = +e.target.value; syncSet(); dirty = true; }; $(k).onchange = () => { save(); if (vs && k !== 'fov') k === 'eye' ? compute() : retarget(); }; }
 
 // ---------- boot

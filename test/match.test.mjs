@@ -1,0 +1,8 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import * as C from '../core.js'; import { matchSkyline, Votes } from '../match.js'; import { at, render, rng } from './scene.mjs';
+const w = 360, h = 640, f = h / 2 / Math.tan(32 * C.RAD);
+// The phone turns 4 degrees a frame with a compass that is off by err degrees.
+function turn(scene, sky, yaw, err, R, look) { const v = new Votes(); for (let j = 0; j < 8; j++) { const y = yaw + j * 4, px = render(scene, C.cameraAxes(360 - y, 92, 1), f, w, h, R, look), cam = C.cameraAxes(360 - y + err, 93, 1), a = v.add(matchSkyline({ rgba: px, w, h, sky, cam, off: 0, f }), C.azOf(cam.fwd)); if (a) return a; } return null; }
+for (const [n, la, lo, yaw, err, look] of [['Mayon in haze', 13.142, 123.752, 318, 14, { haze: 14000, clouds: .6 }], ['Davao behind buildings', 7.065, 125.615, 250, -17, { buildings: 3 }], ['Baguio with cloud', 16.41, 120.6, 40, 9, { clouds: 1 }]])
+  test(`matches ${n}`, async () => { const vs = await at(la, lo), a = turn(vs, C.skyline(vs), yaw, err, rng(4), look); assert.ok(a, 'no match'); assert.ok(Math.abs(C.diff(a.off, err)) < 1, `${a.off} for ${err}`); });
+test('refuses scenery from somewhere else', async () => { const real = await at(16.41, 120.6), vs = await at(13.142, 123.752); for (const y of [0, 120, 240]) assert.equal(turn(real, C.skyline(vs), y, 0, rng(y), {}), null); });
+test('a still phone never counts as agreement', () => { const v = new Votes(), m = { ok: true, off: 5, dPitch: 0, zoom: 1, score: .4, margin: .2, relief: 40 }; for (let i = 0; i < 9; i++) assert.equal(v.add(m, 100), null); assert.ok(v.add(m, 104)); });

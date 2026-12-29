@@ -17,13 +17,13 @@
 
 <header id="bar" hidden>
   <button id="place" class="chip"><b id="placeName">Location</b><small id="placeSub"></small></button>
-  <output id="heading" class="chip"></output>
+  <output id="heading" class="chip"><b id="headingT"></b><small id="mode"></small></output>
 </header>
 <p id="hint" role="status" hidden></p>
 <nav id="tools" hidden>
   <button id="bList">In view</button>
   <button id="bCam" aria-pressed="false">Camera</button>
-  <button id="bAlign" hidden>Reset alignment</button>
+  <button id="bAlign" hidden>Match skyline</button>
   <button id="bSet">Settings</button>
 </nav>
 
@@ -44,9 +44,10 @@
 
 <dialog id="places" class="sheet"><h2>Where are you?</h2>
   <button id="gps">Use GPS</button><p id="locErr" role="status"></p>
-  <form id="coordForm"><label for="coords">Coordinates (latitude, longitude)</label>
-    <span><input id="coords" inputmode="text" autocomplete="off" placeholder="14.1000, 120.9390"><button>Go</button></span><p id="coordErr" role="alert"></p></form>
-  <h3>Viewpoints</h3><div id="presets"></div>
+  <form id="searchForm"><label for="q">Town, barangay or landmark</label>
+    <input id="q" type="search" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Tagaytay, Mines View Park, Rawis Legazpi"></form>
+  <div id="found" aria-live="polite"></div>
+  <div id="suggest"><h3>Good viewpoints</h3><div id="presets"></div></div>
   <form method="dialog"><button class="main">Close</button></form></dialog>
 
 <dialog id="settings" class="sheet"><h2>Settings</h2>
@@ -56,12 +57,14 @@
     <label><input type="checkbox" id="river"> Rivers</label>
     <label><input type="checkbox" id="sea"> Seas, oceans and bays</label>
     <label><input type="checkbox" id="hidden"> Things hidden behind terrain</label>
-    <label><input type="checkbox" id="outline"> Terrain outline over the camera</label></fieldset>
+    <label><input type="checkbox" id="outline"> Terrain outline over the camera</label>
+    <label><input type="checkbox" id="auto"> Match the skyline automatically</label></fieldset>
+  <button id="bReset">Reset alignment to the compass</button>
   <label for="range">Mountain range <output id="rangeO"></output></label><input type="range" id="range" min="20" max="150" step="10">
   <label for="eye">Your height above the ground <output id="eyeO"></output></label><input type="range" id="eye" min="2" max="200" step="1">
   <label for="fov">Camera field of view <output id="fovO"></output></label><input type="range" id="fov" min="40" max="90" step="1">
   <p class="fine">If the outline is wider or narrower than the real skyline, change the field of view. Raise your height if you are on a balcony or roof deck.</p>
-  <p class="fine">Peaks: <a href="https://github.com/j4ckofalltrades/phl-mountains">phl-mountains</a> and © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, via <a href="https://overturemaps.org">Overture Maps</a>. Water: OpenStreetMap via Overture. Sea areas: Natural Earth. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> (SRTM, GMTED2010, ETOPO1).</p>
+  <p class="fine">Peaks: <a href="https://github.com/j4ckofalltrades/phl-mountains">phl-mountains</a> and © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, via <a href="https://overturemaps.org">Overture Maps</a>. Places: Overture Maps (OpenStreetMap, Meta, Microsoft, Foursquare). Water: OpenStreetMap via Overture. Sea areas: Natural Earth. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> (SRTM, GMTED2010, ETOPO1).</p>
   <form method="dialog"><button class="main">Close</button></form></dialog>
 <script type="module" src="app.js"></script>
 </body>
