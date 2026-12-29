@@ -8,7 +8,7 @@ A phone web app that names Philippine mountains, lakes, rivers, bays, seas and o
 
 Camera, GPS and sensors need HTTPS, so open it on a phone from GitHub Pages: **Settings > Pages > Deploy from a branch > `main`, `/ (root)`**.
 
-1. Tap **Start with camera and GPS** and allow all prompts.
+1. Allow location when the page opens, then tap **Start with camera and GPS** and allow the camera.
 2. Hold the phone upright and compare the yellow terrain outline with the real skyline.
 3. Drag to line them up. Phone compasses are often off by several degrees. **Reset alignment** goes back to the compass.
 4. If the outline is wider or narrower than the skyline, pinch or change **Settings > Camera field of view**.

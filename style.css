@@ -24,8 +24,8 @@ h1{font-size:40px;line-height:1.05;margin:0;letter-spacing:-.02em}
 #start .main{background:var(--sun);color:#1d1a00}
 #start #browse{background:#ffffff24;color:#fff}
 .fine{font-size:13px;opacity:.85}
-#err:empty,#coordErr:empty{display:none}
-#err{color:#ffd9c9}
+#err:empty,#locErr:empty,#coordErr:empty{display:none}
+#err{color:#ffd9c9;font-size:14px}#locErr{margin:8px 0 0;font-size:14px}
 #coordErr{color:#a4260d;margin:4px 0 0;font-size:14px}
 dialog{border:0;border-radius:16px;padding:20px;width:min(440px,calc(100% - 24px));max-height:min(78dvh,680px);overflow:auto;color:var(--ink);background:var(--paper);margin:auto auto calc(12px + env(safe-area-inset-bottom))}
 dialog::backdrop{background:#04202566}

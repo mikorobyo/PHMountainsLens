@@ -43,7 +43,7 @@
 <dialog id="list" class="sheet"><h2>In view</h2><div id="items"></div><form method="dialog"><button class="main">Close</button></form></dialog>
 
 <dialog id="places" class="sheet"><h2>Where are you?</h2>
-  <button id="gps">Use GPS</button>
+  <button id="gps">Use GPS</button><p id="locErr" role="status"></p>
   <form id="coordForm"><label for="coords">Coordinates (latitude, longitude)</label>
     <span><input id="coords" inputmode="text" autocomplete="off" placeholder="14.1000, 120.9390"><button>Go</button></span><p id="coordErr" role="alert"></p></form>
   <h3>Viewpoints</h3><div id="presets"></div>

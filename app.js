@@ -206,25 +206,43 @@ async function openCamera() {
 }
 function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; video.hidden = true; camOn = false; $('bCam').setAttribute('aria-pressed', false); dirty = true; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && camOn) openCamera(); });
-function gps() {
+// Joins a request already in progress, so the browser is never asked twice at once.
+let asking = null, cancel = () => {};
+const gps = () => asking ||= locate().finally(() => asking = null);
+function locate() {
   return new Promise(res => {
+    cancel = () => res('');
     if (!navigator.geolocation) return res('unavailable'); if (watch != null) navigator.geolocation.clearWatch(watch); let first = true;
     watch = navigator.geolocation.watchPosition(async p => {
       const { latitude: a, longitude: b, accuracy: acc } = p.coords;
       if (!first && pos && C.distBear(...pos, a, b)[0] < Math.max(40, acc * .5)) return;
-      const f = first; first = false; const ok = await goTo(a, b, 'My location', { acc }); if (!ok) { stopGps(); } if (f) res(ok ? '' : 'outside');
-    }, e => { if (first) { stopGps(); res(e.code === 1 ? 'denied' : 'failed'); } }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+      const f = first; first = false; const ok = await goTo(a, b, 'My location', { acc }); if (f) res(ok ? '' : 'outside'); if (!ok) stopGps();
+    }, e => { if (first) { res(e.code === 1 ? 'denied' : 'failed'); stopGps(); } }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
   });
 }
-function stopGps() { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; }
+function stopGps() { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; cancel(); }
 
+const HELP = {
+  denied: 'Location is blocked, so the browser will not ask again. In Chrome, tap the icon to the left of the web address, open Permissions, and allow Location. Also check that Location is on in your phone settings, and allowed for Chrome.',
+  failed: 'No location fix. Check that Location is on in your phone settings, or try outdoors.', unavailable: 'This browser cannot share your location.',
+  dismissed: 'The location request was closed. Tap Start or Use GPS to be asked again.', outside: 'You are outside the Philippines, which is all this prototype covers. Choose a viewpoint below.' };
+const permission = async () => { try { return await navigator.permissions.query({ name: 'geolocation' }); } catch { return null; } };
+// The browser reports "denied" both when blocked and when the prompt was just closed.
+async function why(e) { return HELP[e === 'denied' && (await permission())?.state === 'prompt' ? 'dismissed' : e] || HELP.failed; }
+const showLoc = s => { $('err').textContent = $('locErr').textContent = s; };
+async function askOnLoad() {
+  const p = await permission();
+  if (p) p.onchange = async () => { if (p.state === 'granted' && watch == null) { showLoc(''); const e = await gps(); if (e) showLoc(await why(e)); else if ($('places').open) $('places').close(); } };
+  const e = await gps(); if (e) showLoc(await why(e));
+}
 function enter() { $('start').hidden = true; $('bar').hidden = $('tools').hidden = false; dirty = true; }
 $('go').onclick = async () => {
   $('err').textContent = ''; $('go').disabled = true;
   const s = startSensors(); // must be called directly from the tap on iOS
-  const [okS, okC] = [await s, await openCamera()]; enter(); say('Finding your location…');
-  const g1 = await gps(); $('go').disabled = false;
-  if (g1) { closeIfNoSensors(); say({ denied: 'Location is blocked. Choose a place instead.', outside: 'You are outside the Philippines. Choose a place to look around.' }[g1] || 'No GPS fix. Choose a place instead.', 8000); return $('places').showModal(); }
+  const loc = watch != null && posName === 'My location' ? Promise.resolve('') : gps(); // not after the camera: a waiting camera prompt would hold it up
+  const [okS, okC] = await Promise.all([s, openCamera()]); enter(); if (posName !== 'My location') say('Finding your location…');
+  const g1 = await loc; $('go').disabled = false;
+  if (g1) { closeIfNoSensors(); say(''); showLoc(await why(g1)); return $('places').showModal(); }
   if (!okS || !sen.on) { closeIfNoSensors(); return say('No motion sensors here. Drag to look around.', 7000); }
   if (sen.off == null) return say('No compass reading. Drag until the outline matches the skyline.', 9000);
   say(okC ? 'Drag to line the yellow outline up with the real skyline.' : 'Camera unavailable, so this shows a drawn landscape.', 9000);
@@ -281,7 +299,7 @@ $('bList').onclick = () => {
 const COORD = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/;
 $('presets').append(...PRESETS.map(p => row(p[0], p[1], '', () => { $('places').close(); stopGps(); goTo(p[2], p[3], p[0], { yaw: p[4] }); })));
 $('place').onclick = () => $('places').showModal();
-$('gps').onclick = async () => { $('places').close(); say('Finding your location…'); const e = await gps(); if (e && e !== 'outside') say(e === 'denied' ? 'Location is blocked. Check the site permissions in your browser.' : 'No GPS fix. Try outdoors, or choose a place.', 7000); };
+$('gps').onclick = async () => { showLoc('Finding your location…'); const e = await gps(); showLoc(e ? await why(e) : ''); if (!e) $('places').close(); };
 $('coordForm').onsubmit = e => {
   e.preventDefault(); const m = COORD.exec($('coords').value), ok = m && C.inBounds(+m[1], +m[2]);
   $('coordErr').textContent = ok ? '' : m ? 'That is outside the Philippines.' : 'Type latitude, then longitude, such as 14.1000, 120.9390.';
@@ -299,5 +317,5 @@ for (const k of ['range', 'eye', 'fov']) { $(k).oninput = e => { set[k] = +e.tar
 addEventListener('resize', resize); resize(); syncSet(); requestAnimationFrame(frame);
 const at = COORD.exec(new URLSearchParams(location.search).get('at') || '');
 if (at) { enter(); goTo(+at[1], +at[2], `${at[1]}, ${at[2]}`, { yaw: +(new URLSearchParams(location.search).get('yaw') || 0) }); }
-else goTo(PRESETS[2][2], PRESETS[2][3], PRESETS[2][0], { yaw: PRESETS[2][4] }); // a real view behind the start screen
+else { goTo(PRESETS[2][2], PRESETS[2][3], PRESETS[2][0], { yaw: PRESETS[2][4] }); askOnLoad(); } // a real view behind the start screen while the browser asks for location
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
